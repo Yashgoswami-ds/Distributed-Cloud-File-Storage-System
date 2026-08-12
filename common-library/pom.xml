@@ -1,0 +1,15 @@
+﻿<project>
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.cloudvault</groupId>
+        <artifactId>cloudvault</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>common-library</artifactId>
+    <name>Common Library</name>
+    <packaging>jar</packaging>
+
+</project>
