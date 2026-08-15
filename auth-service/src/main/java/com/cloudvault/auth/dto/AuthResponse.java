@@ -10,6 +10,6 @@ import lombok.NoArgsConstructor;
 @Builder
 @NoArgsConstructor
 public class AuthResponse {
-    private  String Tokens ;
-    private  String message;
+    private  String token;
+    private  UserResponse user;
 }

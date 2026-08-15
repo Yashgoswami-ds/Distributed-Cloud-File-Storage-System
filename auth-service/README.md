@@ -6,25 +6,25 @@ It manages users, passwords, roles, login, JWT-based authentication, and access 
 
 ---
 
-## 🎯 Responsibility
+## 🎯 Responsibilities
 
-The Auth Service will handle:
+The Auth Service handles:
 
 * User registration
 * User login
 * Password hashing using BCrypt
 * JWT token generation
 * JWT token validation
-* Role-based authorization
+* JWT authentication filter
 * User identity management
-* Authentication-related exceptions
-* Security configuration
+* Role management
+* Authentication and security configuration
 
-The service should **not** handle file uploads, file metadata, file sharing, or notifications.
+The service does **not** handle file uploads, file metadata, file sharing, or notifications.
 
 ---
 
-## 🏗️ Current Architecture
+# 🏗️ Current Architecture
 
 ```text
 auth-service
@@ -43,6 +43,7 @@ auth-service
 │       │       ├── dto
 │       │       │   ├── RegisterRequest.java
 │       │       │   ├── LoginRequest.java
+│       │       │   ├── AuthResponse.java
 │       │       │   └── UserResponse.java
 │       │       │
 │       │       ├── entity
@@ -51,8 +52,12 @@ auth-service
 │       │       ├── repository
 │       │       │   └── UserRepository.java
 │       │       │
+│       │       ├── security
+│       │       │   └── JwtAuthenticationFilter.java
+│       │       │
 │       │       └── service
-│       │           └── AuthService.java
+│       │           ├── AuthService.java
+│       │           └── JwtService.java
 │       │
 │       └── resources
 │           └── application.properties
@@ -90,15 +95,15 @@ role     → USER
 
 ### Important
 
-Passwords must **never be stored as plain text**.
+Passwords must **never** be stored as plain text.
 
-Always use:
+Passwords are stored using:
 
 ```java
 passwordEncoder.encode(password)
 ```
 
-for storing passwords.
+Passwords are also never returned through API responses.
 
 ---
 
@@ -137,15 +142,11 @@ Example:
 }
 ```
 
-Password must **not** be returned in the response.
+Password is never returned.
 
 ---
 
 ## 2. Login
-
-### Status
-
-🚧 To be implemented.
 
 ```http
 POST /api/auth/login
@@ -160,30 +161,73 @@ Request:
 }
 ```
 
-Expected response:
+Example response:
 
 ```json
 {
-  "accessToken": "JWT_TOKEN",
-  "tokenType": "Bearer"
+  "token": "JWT_TOKEN",
+  "user": {
+    "id": 1,
+    "name": "Yash",
+    "email": "yash@example.com",
+    "role": "USER"
+  }
 }
 ```
+
+The returned JWT must be sent with protected requests:
+
+```http
+Authorization: Bearer <JWT_TOKEN>
+```
+
+---
+
+## 3. Get Current User
+
+```http
+GET /api/auth/me
+```
+
+Requires:
+
+```http
+Authorization: Bearer <JWT_TOKEN>
+```
+
+Example response:
+
+```json
+{
+  "id": 1,
+  "name": "Yash",
+  "email": "yash@example.com",
+  "role": "USER"
+}
+```
+
+This endpoint has been tested successfully with JWT authentication.
 
 ---
 
 # 🔐 Security
 
-Spring Security is already configured.
+Spring Security is configured using stateless authentication.
 
-Current development configuration allows requests:
+Public endpoints:
 
-```java
-.anyRequest().permitAll()
+```text
+POST /api/auth/register
+POST /api/auth/login
 ```
 
-This is temporary.
+Protected endpoints require authentication:
 
-The final implementation should use:
+```text
+GET /api/auth/me
+```
+
+Current security flow:
 
 ```text
 Register
@@ -192,7 +236,7 @@ Validate Request
    ↓
 Check Email
    ↓
-Hash Password
+Hash Password with BCrypt
    ↓
 Save User
 ```
@@ -204,75 +248,88 @@ Login Request
      ↓
 Find User by Email
      ↓
-Compare Password
+Verify Password
      ↓
 Generate JWT
      ↓
-Return Token
+Return JWT + User
 ```
 
----
-
-# 🔑 JWT Authentication
-
-JWT authentication will be added to this service.
-
-Required components:
-
-```text
-security
-│
-├── JwtService
-├── JwtAuthenticationFilter
-└── CustomUserDetailsService
-```
-
-### JWT Flow
-
-```text
-User
- ↓
-Login
- ↓
-Auth Service
- ↓
-Validate Credentials
- ↓
-Generate JWT
- ↓
-Client
-```
-
-For protected APIs:
+Protected API:
 
 ```text
 Client
  ↓
 Authorization: Bearer <JWT>
  ↓
-JWT Filter
+JwtAuthenticationFilter
  ↓
-Validate Token
+Validate JWT
  ↓
-Extract User
+Extract Email
  ↓
-Authorize Request
+Authenticate Request
+ ↓
+Controller
 ```
+
+---
+
+# 🔑 JWT Authentication
+
+JWT functionality is currently implemented.
+
+Components:
+
+```text
+security
+│
+└── JwtAuthenticationFilter
+
+service
+│
+└── JwtService
+```
+
+### JWT Responsibilities
+
+`JwtService` handles:
+
+* JWT generation
+* Token expiration
+* Token signing
+* Token validation
+* Email extraction
+
+`JwtAuthenticationFilter`:
+
+* Reads the `Authorization` header
+* Extracts the Bearer token
+* Validates the JWT
+* Extracts the user's email
+* Creates the Spring Security authentication
+* Stores authentication in `SecurityContext`
 
 ---
 
 # 👥 Roles
 
-Initial roles:
+Current role:
+
+```text
+USER
+```
+
+The database/entity is designed to support roles.
+
+Planned roles:
 
 ```text
 USER
 ADMIN
 ```
 
-Future roles can be added if required.
-
-Example:
+Future authorization:
 
 ```text
 USER
@@ -284,6 +341,8 @@ ADMIN
  ├── User management
  └── System administration
 ```
+
+Role-based authorization will be implemented in a later phase.
 
 ---
 
@@ -317,19 +376,22 @@ password
 role
 ```
 
-Hibernate currently manages schema development using:
+Hibernate manages the development schema using:
 
 ```properties
 spring.jpa.hibernate.ddl-auto=update
 ```
 
-For production, database migrations should eventually be handled using **Flyway or Liquibase**.
+For production, database migrations should eventually be handled using:
+
+* Flyway
+* Liquibase
 
 ---
 
 # 🧩 Validation
 
-Registration requests must validate:
+Registration requests currently validate:
 
 ### Name
 
@@ -350,7 +412,9 @@ Registration requests must validate:
 @NotBlank
 ```
 
-Future password policy should enforce:
+A stronger password policy will be added later.
+
+Planned policy:
 
 * Minimum length
 * Uppercase character
@@ -362,15 +426,21 @@ Future password policy should enforce:
 
 # ⚠️ Exception Handling
 
-Current duplicate-email handling is temporary:
+Basic exception handling currently exists through service-level exceptions.
+
+For example, duplicate emails are currently detected before registration.
+
+Current implementation:
 
 ```java
-throw new RuntimeException("Email already registered");
+if (userRepository.existsByEmail(request.getEmail())) {
+    throw new RuntimeException("Email already Registered");
+}
 ```
 
-This should be replaced with custom exceptions.
+### Planned improvement
 
-Planned structure:
+Replace generic exceptions with custom exceptions:
 
 ```text
 exception
@@ -381,7 +451,7 @@ exception
 └── GlobalExceptionHandler
 ```
 
-Example response:
+And return standardized error responses:
 
 ```json
 {
@@ -396,62 +466,63 @@ Example response:
 
 # 🚧 Remaining Work
 
-The following work is planned for this service:
+The following features are planned for future development.
 
-### Authentication
+## Authentication
 
 * [x] User registration
 * [x] Request validation
 * [x] Password BCrypt hashing
 * [x] Email uniqueness check
 * [x] User response DTO
-* [ ] Login API
-* [ ] Password verification
-* [ ] JWT generation
-* [ ] JWT validation
-* [ ] JWT authentication filter
+* [x] Login API
+* [x] Password verification
+* [x] JWT generation
+* [x] JWT validation
+* [x] JWT authentication filter
 * [ ] Custom UserDetailsService
 * [ ] Refresh tokens
 * [ ] Logout/token invalidation strategy
 
-### Authorization
+## Authorization
 
 * [x] Role field
+* [x] USER role
+* [x] Protected endpoints
+* [ ] ADMIN role
 * [ ] Role-based authorization
-* [ ] `USER` role
-* [ ] `ADMIN` role
-* [ ] Protected endpoints
 
-### Error Handling
+## Error Handling
 
 * [ ] Custom exceptions
 * [ ] Global exception handler
 * [ ] Standard API error response
 
-### Security Hardening
+## Security Hardening
 
 * [ ] Password policy
 * [ ] Rate limiting for login
 * [ ] Brute-force protection
 * [ ] Account lock strategy
-* [ ] Secure JWT configuration
 * [ ] CORS configuration
 * [ ] Production security configuration
+* [ ] Secure JWT configuration improvements
 
-### Testing
+## Testing
 
 * [ ] Registration unit tests
 * [ ] Login unit tests
 * [ ] Repository tests
 * [ ] Controller tests
 * [ ] Security tests
-* [ ] Integration tests with PostgreSQL/Testcontainers
+* [ ] Integration tests
+* [ ] PostgreSQL/Testcontainers tests
 
 ---
 
 # 🧪 Testing
 
-For registration:
+## Registration
 
 ```http
 POST http://localhost:8081/api/auth/register
@@ -488,6 +559,42 @@ Test@12345
 
 ---
 
+## Login
+
+```http
+POST http://localhost:8081/api/auth/login
+```
+
+After successful login, copy the returned JWT.
+
+Use it for protected APIs:
+
+```http
+Authorization: Bearer <JWT_TOKEN>
+```
+
+---
+
+## Protected Endpoint
+
+```http
+GET http://localhost:8081/api/auth/me
+```
+
+With:
+
+```http
+Authorization: Bearer <JWT_TOKEN>
+```
+
+Expected:
+
+```http
+200 OK
+```
+
+---
+
 # 🐳 Docker
 
 Auth Service runs on:
@@ -503,16 +610,22 @@ DB_HOST=postgres
 DB_PORT=5432
 ```
 
-Build only Auth Service:
+### Build only Auth Service
 
 ```powershell
 docker compose up -d --build auth-service
 ```
 
-View logs:
+### View logs
 
 ```powershell
 docker compose logs --tail 50 auth-service
+```
+
+### Check container status
+
+```powershell
+docker compose ps
 ```
 
 ---
@@ -527,14 +640,18 @@ When working on Auth Service:
 4. Controllers should contain minimal business logic.
 5. Business logic belongs in the service layer.
 6. Database access belongs in repositories.
-7. Use custom exceptions instead of generic `RuntimeException`.
+7. Use custom exceptions instead of generic `RuntimeException` as the service matures.
 8. Keep authentication logic inside Auth Service.
 9. Do not directly modify another service's database tables.
 10. Add tests for new authentication functionality.
+11. Keep JWT secrets outside source code.
+12. Use environment variables for production secrets and credentials.
 
 ---
 
-# 🔄 Expected Layered Architecture
+# 🔄 Layered Architecture
+
+Application flow:
 
 ```text
 Controller
@@ -546,16 +663,20 @@ Repository
 PostgreSQL
 ```
 
-For security:
+Security flow:
 
 ```text
 Request
    ↓
+Security Filter
+   ↓
+JWT Validation
+   ↓
+SecurityContext
+   ↓
 Controller
    ↓
-AuthService
-   ↓
-PasswordEncoder / JWT
+Service
    ↓
 Repository
    ↓
@@ -583,11 +704,12 @@ Before adding a new feature:
 
 Use small, focused commits.
 
-Example:
+Examples:
 
 ```text
 feat(auth): implement login endpoint
 feat(auth): add JWT authentication
+feat(auth): add protected user endpoint
 fix(auth): handle duplicate email
 test(auth): add registration tests
 ```
@@ -596,7 +718,7 @@ test(auth): add registration tests
 
 # 🎯 Goal of Auth Service
 
-The final Auth Service should provide a secure authentication system for all CloudVault services.
+The final Auth Service will provide a secure identity and authentication layer for all CloudVault services.
 
 ```text
                  ┌─────────────────┐
